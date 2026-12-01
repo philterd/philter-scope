@@ -1,6 +1,9 @@
-# Binaries
-philterscope-audit
-philterscope-serve
+# Binaries, wherever they are built, including make release's per-platform files.
+# The negations keep the same-named source directories under cmd/ tracked.
+philterscope-audit*
+philterscope-serve*
+!/cmd/philterscope-audit/
+!/cmd/philterscope-serve/
 bin/
 
 # Reports and logs
