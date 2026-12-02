@@ -17,6 +17,8 @@
 #   PHILTERSCOPE_VERSION     image tag to run
 #   PHILTERSCOPE_THRESHOLD   recall threshold an entity type has to clear
 #   PHILTERSCOPE_UID/_GID    your own id -u and id -g, if they are not 1000
+#   PHILTERSCOPE_SERVE_TOKEN token the dashboard requires; without one it hides
+#                            the span text, since port 5000 is open to others
 
 services:
 
@@ -46,6 +48,8 @@ services:
       - "5000:5000"
     volumes:
       - ./data:/data
+    environment:
+      PHILTERSCOPE_SERVE_TOKEN: ${PHILTERSCOPE_SERVE_TOKEN:-}
     command:
       - philterscope-serve
       # The same threshold the audit used, so the dashboard flags the same
