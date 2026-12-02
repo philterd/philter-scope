@@ -36,6 +36,12 @@ COPY --from=build /out/philterscope-audit /usr/local/bin/philterscope-audit
 USER philterscope
 WORKDIR /data
 
+# Listen on every interface: a server bound to localhost inside the container
+# could not be reached through a published port. Without
+# PHILTERSCOPE_SERVE_TOKEN, that also turns on privacy mode and refuses changes
+# to audit history.
+ENV PHILTERSCOPE_SERVE_HOST=0.0.0.0
+
 EXPOSE 5000
 
 # CMD not ENTRYPOINT, so the audit binary can be selected by overriding it.
