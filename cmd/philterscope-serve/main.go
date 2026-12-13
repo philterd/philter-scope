@@ -29,6 +29,7 @@ import (
 
 var (
 	goldenFile string
+	host       string
 	port       int
 	threshold  float64
 	thresholds string
@@ -36,20 +37,8 @@ var (
 )
 
 func main() {
-	var rootCmd = &cobra.Command{
-		Use:     "philterscope-serve",
-		Short:   "Launch Evaluation UI",
-		Version: report.Version,
-		RunE:    runServe,
-	}
+	rootCmd := newRootCmd()
 
-	rootCmd.Flags().IntVar(&port, "port", 5000, "Port for the UI")
-	rootCmd.Flags().StringVar(&goldenFile, "report", "report.json", "JSON report to serve")
-	rootCmd.Flags().BoolVar(&privacy, "privacy", false, "Enable privacy mode (obfuscate PII in UI)")
-	rootCmd.Flags().Float64Var(&threshold, "threshold", 0.5, "Recall threshold for suggestions (0.0 to 1.0)")
-	rootCmd.Flags().StringVar(&thresholds, "thresholds", "", "Per-entity recall thresholds (e.g., NAME=0.9,SSN=1.0)")
-
-	rootCmd.CompletionOptions.DisableDefaultCmd = true
 	// The error is printed once, below, rather than by cobra as well.
 	rootCmd.SilenceErrors = true
 
@@ -59,12 +48,56 @@ func main() {
 	}
 }
 
+func newRootCmd() *cobra.Command {
+	var rootCmd = &cobra.Command{
+		Use:     "philterscope-serve",
+		Short:   "Launch Evaluation UI",
+		Version: report.Version,
+		RunE:    runServe,
+	}
+
+	defaultHost := server.DefaultHost
+	if h := os.Getenv(server.HostEnv); h != "" {
+		defaultHost = h
+	}
+
+	rootCmd.Flags().StringVar(&host, "host", defaultHost, "Address to listen on (0.0.0.0 for every interface)")
+	rootCmd.Flags().IntVar(&port, "port", 5000, "Port for the UI")
+	rootCmd.Flags().StringVar(&goldenFile, "report", "report.json", "JSON report to serve")
+	rootCmd.Flags().BoolVar(&privacy, "privacy", false, "Enable privacy mode (obfuscate PII in UI); on by default when other machines can read the UI without a token")
+	rootCmd.Flags().Float64Var(&threshold, "threshold", 0.5, "Recall threshold for suggestions (0.0 to 1.0)")
+	rootCmd.Flags().StringVar(&thresholds, "thresholds", "", "Per-entity recall thresholds (e.g., NAME=0.9,SSN=1.0)")
+
+	rootCmd.CompletionOptions.DisableDefaultCmd = true
+	return rootCmd
+}
+
+// privacyMode decides whether span text is obfuscated. The gold standard is
+// usually a sample of real data, so a server that other machines can read
+// without a token hides it unless --privacy=false says otherwise.
+func privacyMode(cmd *cobra.Command, access server.Access) bool {
+	if cmd.Flags().Changed("privacy") {
+		return privacy
+	}
+	return !access.Local && access.Token == ""
+}
+
 func runServe(cmd *cobra.Command, args []string) error {
 	// The flags parsed, so anything that fails from here is a failure to run,
 	// not a usage error, and should not be answered with the whole flag list.
 	cmd.SilenceUsage = true
 
 	ctx := cmd.Context()
+
+	token := os.Getenv(server.TokenEnv)
+	access := server.AccessFor(host, token)
+	if !access.Local && token == "" {
+		fmt.Printf("Warning: listening on %q without %s, so requests that change audit history are refused.\n", host, server.TokenEnv)
+	}
+	privacy = privacyMode(cmd, access)
+	if privacy && !cmd.Flags().Changed("privacy") {
+		fmt.Println("Privacy mode is on because other machines can read the UI without a token. Pass --privacy=false to turn it off.")
+	}
 
 	entityThresholdMap := make(map[string]float64)
 	if thresholds != "" {
@@ -86,7 +119,7 @@ func runServe(cmd *cobra.Command, args []string) error {
 		m, err := storage.NewMongoDBStorage(ctx)
 		if err == nil {
 			defer m.Close(ctx)
-			return server.StartServer(port, m, privacy)
+			return server.StartServer(host, port, token, m, privacy)
 		}
 		mongoErr = err
 		fmt.Printf("Warning: failed to connect to MongoDB: %v. Falling back to file mode.\n", err)
@@ -109,12 +142,12 @@ func runServe(cmd *cobra.Command, args []string) error {
 		if mongoErr != nil {
 			res.Notes = fmt.Sprintf("Warning: Failed to connect to MongoDB: %v. %s", mongoErr, res.Notes)
 		}
-		return server.StartStandaloneServer(port, res, privacy)
+		return server.StartStandaloneServer(host, port, token, res, privacy)
 	}
 
 	// Otherwise serve the local audit history, so audits saved without MongoDB
 	// are browsable rather than write-only.
 	fs := storage.NewFileStorage("")
 	fmt.Printf("Serving audit history from %s\n", fs.Dir())
-	return server.StartServer(port, fs, privacy)
+	return server.StartServer(host, port, token, fs, privacy)
 }

@@ -8,6 +8,8 @@ information or for configuring shared resources like a database.
 | `PHILTERSCOPE_OLLAMA_URL`                | (none)   | The URL of your [Ollama](https://ollama.com/) server (e.g., `http://localhost:11434`). Required if you use the `--ai` flag.                                 |
 | `PHILTERSCOPE_OLLAMA_MODEL`              | `gemma4` | The LLM model to use for AI-driven policy recommendations.                                                                                                  |
 | `PHILTERSCOPE_MONGODB_CONNECTION_STRING` | (none)   | The MongoDB connection string for storing audit history (e.g., `mongodb://localhost:27017/philterscope`). If not set, audit history is stored in a local `.philterscope` directory. |
+| `PHILTERSCOPE_SERVE_HOST`                | `127.0.0.1` | The address `philterscope-serve` listens on when `--host` is not given. The Docker image sets it to `0.0.0.0`. |
+| `PHILTERSCOPE_SERVE_TOKEN`               | (none)   | A token `philterscope-serve` requires on every endpoint except the health, readiness and metrics probes. See [Restricting Access](running.md#restricting-access). |
 
 ## 1. AI Recommendation Engine
 

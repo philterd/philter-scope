@@ -75,6 +75,8 @@ docker run --rm -p 5000:5000 \
   philterd/philter-scope:latest
 ```
 
+The container listens on every interface, so without `PHILTERSCOPE_SERVE_TOKEN` it hides the span text and refuses changes to audit history. Pass `-e PHILTERSCOPE_SERVE_TOKEN=...` to require that token instead; the [running guide](https://philterd.github.io/philter-scope/running/#restricting-access) explains how to send it.
+
 Run an audit by overriding the command. The container runs as a non-root user, so `--user` is needed for it to write the reports back to a bind-mounted directory:
 
 ```
