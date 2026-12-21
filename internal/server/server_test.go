@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -300,7 +301,8 @@ func TestPrivacyModeAPI(t *testing.T) {
 	var res model.AuditResult
 	json.NewDecoder(w.Body).Decode(&res)
 
-	if res.Details[0].Expected != "PII: 1e694" {
+	// Tags are keyed per process, so only their shape is fixed.
+	if !regexp.MustCompile(`^PII: [0-9a-f]{5}$`).MatchString(res.Details[0].Expected) {
 		t.Errorf("API response should be obfuscated, got %q", res.Details[0].Expected)
 	}
 }

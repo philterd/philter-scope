@@ -149,6 +149,8 @@ Serving a single report shows that one audit. The other two serve the full histo
 
 The UI and its API show the text of the gold standard's spans, which is usually a sample of real data and can hold PII. The history endpoints can also delete an audit or change its notes and recommendations. So `philterscope-serve` listens on `127.0.0.1` by default, and only the same machine can reach it.
 
+Without a token, a server on localhost answers only requests addressed to `localhost`, `127.0.0.1` or `[::1]`, and refuses others with `403`. That stops a web page from reaching it through a domain re-pointed at this machine (DNS rebinding). A reverse proxy on the same machine that forwards a different `Host` header needs a token.
+
 To serve other machines, set a token and choose the address with `--host`:
 
 ```bash
@@ -164,7 +166,11 @@ curl -H "Authorization: Bearer $PHILTERSCOPE_SERVE_TOKEN" http://philterscope.in
 
 A browser asks for a user name and password instead: the user name can be anything, and the password is the token.
 
+Whatever the address and token, a request that would change audit history is refused with `403` when a browser sends it from another site's page, so a page elsewhere cannot use a saved password to change the history.
+
 A server that is not bound to localhost and has no token refuses every request that would change audit history with `403`, and turns privacy mode on unless `--privacy=false` is given. The token travels in clear text over plain HTTP, so put a TLS proxy in front of a server that other machines reach.
+
+Behind a reverse proxy, serve HTTPS or pass the original `Host` header (in nginx, `proxy_set_header Host $host;`). Over plain HTTP a browser does not send `Sec-Fetch-Site`, so the cross-site check compares `Origin` with `Host`, and a rewritten `Host` makes the UI's own changes fail with `403`.
 
 ### Health Endpoint
 
@@ -229,7 +235,7 @@ PhilterScope maintains a history of your audit runs. When using `philterscope-se
 
 - **Local Storage**: By default, audits are stored as one JSON file per audit in a `.philterscope` directory, created in the directory you run the command from. `philterscope-serve` reads that history, so audits are browsable without a database. It assumes a single user on one machine: nothing coordinates concurrent writers.
 - **Shared Storage**: Set `PHILTERSCOPE_MONGODB_CONNECTION_STRING` for a centralized audit repository across your team. It takes precedence over local storage.
-- **Privacy Mode**: When `--privacy` is enabled, the text of each labeled and detected span (both expected and actual) is replaced in the UI with a short tag, the first five hex characters of its MD5 hash. In Philter's output, each detected span shows Philter's replacement and labeled text that Philter left in place shows its tag. That view is built from the original text and the replacements in Philter's explain response, so a detected span stored without a replacement shows its tag. This is obfuscation for viewing a report, not protection of the data: text outside those spans is shown as it is, and the report files and stored history still hold the original text.
+- **Privacy Mode**: When `--privacy` is enabled, the text of each labeled and detected span (both expected and actual) is replaced in the UI with a short tag: the first five hex characters of an HMAC-SHA256 of the text, under a key chosen at random each time `philterscope-serve` starts. The same text gets the same tag until a restart, and a tag cannot be matched by hashing candidate values. In Philter's output, each detected span shows Philter's replacement and labeled text that Philter left in place shows its tag. That view is built from the original text and the replacements in Philter's explain response, so a detected span stored without a replacement shows its tag. Privacy mode hides only those spans: text outside them, including sensitive text that neither the gold standard nor Philter marked, is shown as it is, and the report files and stored history still hold the original text.
 
 ### Running in Docker
 
@@ -255,7 +261,7 @@ docker run --rm -p 5000:5000 \
 
 Setting `PHILTERSCOPE_MONGODB_CONNECTION_STRING` takes precedence over the report file.
 
-The image sets `PHILTERSCOPE_SERVE_HOST=0.0.0.0`, since a server bound to localhost inside the container cannot be reached through a published port. That makes the server reachable from other machines, so without a token it hides the span text and refuses changes to audit history. Pass a token with `-e PHILTERSCOPE_SERVE_TOKEN=...` to show the text to whoever has it (see [Restricting Access](#restricting-access)).
+The image sets `PHILTERSCOPE_SERVE_HOST=0.0.0.0`, since a server bound to localhost inside the container cannot be reached through a published port. That makes the server reachable from other machines, so without a token it hides the text of labeled and detected spans (see Privacy Mode) and refuses changes to audit history. Pass a token with `-e PHILTERSCOPE_SERVE_TOKEN=...` to show the text to whoever has it (see [Restricting Access](#restricting-access)).
 
 Run an audit by overriding the command. `--user` is needed for the non-root container to write the reports back to a bind-mounted directory:
 

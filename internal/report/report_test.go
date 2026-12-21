@@ -74,25 +74,26 @@ func TestObfuscateAuditResult(t *testing.T) {
 	}
 
 	obfuscated := ObfuscateAuditResult(res)
+	tag := hashText("John Doe")
 
-	if obfuscated.Details[0].Expected != "My name is 4c2a9." {
-		t.Errorf("Expected obfuscated 'Expected' text to be 'My name is 4c2a9.', got %q", obfuscated.Details[0].Expected)
+	if obfuscated.Details[0].Expected != "My name is "+tag+"." {
+		t.Errorf("Expected obfuscated 'Expected' text to be %q, got %q", "My name is "+tag+".", obfuscated.Details[0].Expected)
 	}
 
-	if obfuscated.Details[0].Actual != "My name is 4c2a9." {
-		t.Errorf("Expected obfuscated 'Actual' text to be 'My name is 4c2a9.', got %q", obfuscated.Details[0].Actual)
+	if obfuscated.Details[0].Actual != "My name is "+tag+"." {
+		t.Errorf("Expected obfuscated 'Actual' text to be %q, got %q", "My name is "+tag+".", obfuscated.Details[0].Actual)
 	}
 
-	if obfuscated.Details[0].Spans[0].Text != "4c2a9" {
-		t.Errorf("Expected obfuscated span text to be '4c2a9', got %q", obfuscated.Details[0].Spans[0].Text)
+	if obfuscated.Details[0].Spans[0].Text != tag {
+		t.Errorf("Expected obfuscated span text to be %q, got %q", tag, obfuscated.Details[0].Spans[0].Text)
 	}
 
 	if obfuscated.Details[0].Spans[0].CharacterEnd != 16 {
 		t.Errorf("Expected obfuscated span characterEnd to be 16, got %d", obfuscated.Details[0].Spans[0].CharacterEnd)
 	}
 
-	if obfuscated.Details[0].Overlaps[0].Golden.Text != "4c2a9" {
-		t.Errorf("Expected obfuscated golden span text to be '4c2a9', got %q", obfuscated.Details[0].Overlaps[0].Golden.Text)
+	if obfuscated.Details[0].Overlaps[0].Golden.Text != tag {
+		t.Errorf("Expected obfuscated golden span text to be %q, got %q", tag, obfuscated.Details[0].Overlaps[0].Golden.Text)
 	}
 
 	if obfuscated.Details[0].Overlaps[0].Golden.CharacterEnd != 16 {
@@ -223,4 +224,24 @@ func slice(text string, s model.Span) string {
 		return fmt.Sprintf("<out of range [%d, %d)>", s.CharacterStart, s.CharacterEnd)
 	}
 	return text[s.CharacterStart:s.CharacterEnd]
+}
+
+// A tag depends on the key as well as the text, so it cannot be matched by
+// hashing candidate values without the key.
+func TestHashTextIsKeyed(t *testing.T) {
+	saved := tagKey
+	defer func() { tagKey = saved }()
+
+	tagKey = []byte("first key")
+	first := hashText("10001")
+	if again := hashText("10001"); again != first {
+		t.Fatalf("the same text and key gave %q and %q", first, again)
+	}
+	tagKey = []byte("second key")
+	if second := hashText("10001"); second == first {
+		t.Errorf("two keys gave the same tag %q", first)
+	}
+	if len(first) != 5 {
+		t.Errorf("expected a five-character tag, got %q", first)
+	}
 }

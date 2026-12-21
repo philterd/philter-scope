@@ -47,6 +47,9 @@ func TestIsLoopback(t *testing.T) {
 
 func serve(h http.Handler, method, target, body string, auth func(*http.Request)) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, target, strings.NewReader(body))
+	// Addressed the way a browser on the same machine would, since a server
+	// bound to localhost refuses any other Host.
+	req.Host = "localhost:5000"
 	if auth != nil {
 		auth(req)
 	}
@@ -174,5 +177,112 @@ func TestTokenGuardsStandaloneReport(t *testing.T) {
 	}
 	if w := serve(h, http.MethodGet, "/", "", bearer("s3cret")); w.Code != http.StatusOK {
 		t.Errorf("GET / with token: got %d, want 200", w.Code)
+	}
+}
+
+func withHeaders(headers map[string]string) func(*http.Request) {
+	return func(r *http.Request) {
+		for k, v := range headers {
+			if k == "Host" {
+				r.Host = v
+				continue
+			}
+			r.Header.Set(k, v)
+		}
+	}
+}
+
+// A page re-pointed at 127.0.0.1 by DNS rebinding still names its own domain in
+// Host, so a local server without a token refuses it.
+func TestLocalServerRefusesOtherHosts(t *testing.T) {
+	h := Protect(NewServerMux(&mockStorage{}, false), AccessFor(DefaultHost, ""))
+
+	for _, host := range []string{"localhost:5000", "LOCALHOST", "127.0.0.1:5000", "[::1]:5000", "::1"} {
+		if w := serve(h, http.MethodGet, "/api/history", "", withHeaders(map[string]string{"Host": host})); w.Code != http.StatusOK {
+			t.Errorf("GET with Host %q: got %d, want 200", host, w.Code)
+		}
+	}
+	for _, host := range []string{"rebind.example:5000", "rebind.example", "192.168.1.20:5000"} {
+		w := serve(h, http.MethodGet, "/api/history", "", withHeaders(map[string]string{"Host": host}))
+		if w.Code != http.StatusForbidden {
+			t.Errorf("GET with Host %q: got %d, want 403", host, w.Code)
+		}
+	}
+	// The probes carry no audit data, so a probe addressed by another name still works.
+	if w := serve(h, http.MethodGet, HealthPath, "", withHeaders(map[string]string{"Host": "rebind.example"})); w.Code != http.StatusOK {
+		t.Errorf("GET %s with another Host: got %d, want 200", HealthPath, w.Code)
+	}
+
+	// With a token, the Host is not checked, so a reverse proxy can forward its own.
+	h = Protect(NewServerMux(&mockStorage{}, false), AccessFor(DefaultHost, "s3cret"))
+	auth := func(r *http.Request) { r.Host = "scope.example"; bearer("s3cret")(r) }
+	if w := serve(h, http.MethodGet, "/api/history", "", auth); w.Code != http.StatusOK {
+		t.Errorf("GET with a token and another Host: got %d, want 200", w.Code)
+	}
+}
+
+// A page on another site can post a form to the server, and the browser sends a
+// saved Basic password with it, so cross-site writes are refused in every mode.
+func TestCrossSiteWritesAreRefused(t *testing.T) {
+	crossSite := []map[string]string{
+		{"Sec-Fetch-Site": "cross-site"},
+		{"Origin": "https://attacker.example"},
+	}
+	for name, access := range map[string]Access{
+		"local":      AccessFor(DefaultHost, ""),
+		"with token": AccessFor("0.0.0.0", "s3cret"),
+	} {
+		store := &mockStorage{}
+		h := Protect(NewServerMux(store, false), access)
+		for _, headers := range crossSite {
+			for _, req := range writes {
+				w := serve(h, req.method, req.target, req.body, func(r *http.Request) {
+					withHeaders(headers)(r)
+					r.SetBasicAuth("anyone", "s3cret")
+				})
+				if w.Code != http.StatusForbidden {
+					t.Errorf("%s: %s %s with %v: got %d, want 403", name, req.method, req.target, headers, w.Code)
+				}
+			}
+		}
+		if store.deleteCalled || store.resolveCalled || store.dismissCalled || store.saveNotesCalled {
+			t.Errorf("%s: a cross-site write reached storage", name)
+		}
+
+		// The UI's own requests are same-origin.
+		same := func(r *http.Request) {
+			r.Header.Set("Sec-Fetch-Site", "same-origin")
+			r.Header.Set("Origin", "http://localhost:5000")
+			r.SetBasicAuth("anyone", "s3cret")
+		}
+		if w := serve(h, http.MethodPost, "/api/audit/notes?id=507f1f77bcf86cd799439011", `{"notes":"x"}`, same); w.Code != http.StatusOK {
+			t.Errorf("%s: same-origin POST: got %d, want 200", name, w.Code)
+		}
+	}
+}
+
+func TestBearerSchemeIsCaseInsensitive(t *testing.T) {
+	h := Protect(NewServerMux(&mockStorage{}, false), AccessFor("0.0.0.0", "s3cret"))
+	for _, scheme := range []string{"Bearer", "bearer", "BEARER"} {
+		auth := func(r *http.Request) { r.Header.Set("Authorization", scheme+" s3cret") }
+		if w := serve(h, http.MethodGet, "/api/history", "", auth); w.Code != http.StatusOK {
+			t.Errorf("%q scheme: got %d, want 200", scheme, w.Code)
+		}
+	}
+}
+
+func TestDisplayURL(t *testing.T) {
+	tests := map[string]string{
+		"127.0.0.1":    "http://127.0.0.1:5000",
+		"0.0.0.0":      "http://localhost:5000",
+		"::":           "http://localhost:5000",
+		"":             "http://localhost:5000",
+		"192.168.1.20": "http://192.168.1.20:5000",
+		"::1":          "http://[::1]:5000",
+	}
+	for host, want := range tests {
+		if got := DisplayURL(host, 5000); got != want {
+			t.Errorf("DisplayURL(%q) = %q, want %q", host, got, want)
+		}
 	}
 }

@@ -16,7 +16,9 @@ package report
 
 import (
 	"bytes"
-	"crypto/md5"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
 	"embed"
 	"encoding/hex"
 	"encoding/json"
@@ -69,12 +71,28 @@ func ObfuscateAuditResult(res model.AuditResult) model.AuditResult {
 	return res
 }
 
+// tagKey keys the tags privacy mode shows in place of span text. It is random
+// for each process, so a tag cannot be matched by hashing candidate values: a
+// plain hash of a ZIP code or a date can be reversed by trying them all. The
+// same text gets the same tag within a process, and a different one after a
+// restart.
+var tagKey = func() []byte {
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		panic("report: no randomness for the privacy tag key: " + err.Error())
+	}
+	return key
+}()
+
+// hashText returns the tag privacy mode shows in place of text: the first five
+// hex characters of its HMAC-SHA256 under tagKey.
 func hashText(text string) string {
 	if text == "" {
 		return ""
 	}
-	hash := md5.Sum([]byte(text))
-	return hex.EncodeToString(hash[:])[:5]
+	mac := hmac.New(sha256.New, tagKey)
+	mac.Write([]byte(text))
+	return hex.EncodeToString(mac.Sum(nil))[:5]
 }
 
 // obfuscateResult replaces the text of every labeled and detected span with

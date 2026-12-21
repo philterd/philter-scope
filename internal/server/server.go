@@ -19,9 +19,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"html/template"
-	"net"
 	"net/http"
-	"strconv"
 
 	"github.com/philterd/philterscope/internal/report"
 	"github.com/philterd/philterscope/pkg/model"
@@ -42,7 +40,7 @@ type Storage interface {
 // required on every endpoint but the probes; see Protect.
 func StartServer(host string, port int, token string, store Storage, privacyMode bool) error {
 	mux := NewServerMux(store, privacyMode)
-	fmt.Printf("Evaluation UI: http://%s\n", net.JoinHostPort(host, strconv.Itoa(port)))
+	fmt.Printf("Evaluation UI: %s\n", listenBanner(host, port))
 	return listenAndServe(host, port, token, mux)
 }
 
@@ -219,7 +217,7 @@ func StartStandaloneServer(host string, port int, token string, result model.Aud
 		return err
 	}
 
-	fmt.Printf("Evaluation UI available at http://%s\n\n", net.JoinHostPort(host, strconv.Itoa(port)))
+	fmt.Printf("Evaluation UI available at %s\n\n", listenBanner(host, port))
 	return listenAndServe(host, port, token, mux)
 }
 
