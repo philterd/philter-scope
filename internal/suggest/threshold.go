@@ -16,6 +16,7 @@ package suggest
 
 import (
 	"sort"
+	"strings"
 
 	"github.com/philterd/philterscope/internal/entities"
 	"github.com/philterd/philterscope/pkg/model"
@@ -145,4 +146,46 @@ func uniqueSorted(values []float64) []float64 {
 		}
 	}
 	return out
+}
+
+// thresholdLabel returns the key a threshold for an entity goes under in a
+// filter's thresholds. Reports name entities by policy key (person), but
+// Phileas looks a threshold up by the label the model gave the span (PERSON,
+// or name from the ph-eye-pii-en models), and before 4.6.0 only under that
+// label in upper case. So the policy's own spelling is used when it has one,
+// then the label Philter reported for the entity's spans, upper-cased, then
+// their filter type, and the entity name only when none of those is known.
+func thresholdLabel(result model.AuditResult, filter map[string]any, entity string) string {
+	if raw, ok := thresholds(filter); ok {
+		if label, found := thresholdLabelIn(raw, entity); found {
+			return label
+		}
+	}
+
+	target := entities.Name(entity)
+	counts := map[string]int{}
+	for _, res := range result.Details {
+		for _, o := range res.Overlaps {
+			if entities.Of(o.Actual) != target {
+				continue
+			}
+			label := strings.ToUpper(o.Actual.Classification)
+			if label == "" {
+				label = o.Actual.FilterType
+			}
+			if label != "" {
+				counts[label]++
+			}
+		}
+	}
+	best := ""
+	for label, n := range counts {
+		if best == "" || n > counts[best] || (n == counts[best] && label < best) {
+			best = label
+		}
+	}
+	if best != "" {
+		return best
+	}
+	return entity
 }

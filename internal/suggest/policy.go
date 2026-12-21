@@ -17,6 +17,7 @@ package suggest
 import (
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/philterd/philterscope/internal/entities"
@@ -103,26 +104,53 @@ func enabled(filter map[string]any) bool {
 // filter supports a threshold, which is what decides if a threshold change can
 // be suggested for it.
 func confidenceThreshold(filter map[string]any, entity string) (float64, bool) {
-	if filter == nil {
-		return 0, false
-	}
-	raw, ok := filter["thresholds"].(map[string]any)
+	raw, ok := thresholds(filter)
 	if !ok {
 		return 0, false
 	}
-
-	norm := entities.Normalize(entity)
-	for label, value := range raw {
-		if entities.Normalize(label) != norm {
-			continue
-		}
-		if f, ok := toFloat(value); ok {
+	if label, found := thresholdLabelIn(raw, entity); found {
+		if f, ok := toFloat(raw[label]); ok {
 			return f, true
 		}
 	}
 
 	// The filter takes thresholds but has none set for this entity.
 	return 0, true
+}
+
+func thresholds(filter map[string]any) (map[string]any, bool) {
+	if filter == nil {
+		return nil, false
+	}
+	raw, ok := filter["thresholds"].(map[string]any)
+	return raw, ok
+}
+
+// thresholdLabelIn returns the key a filter's thresholds already use for an
+// entity, spelled as the policy spells it. A key spelled the same way after
+// normalizing wins over one that only maps to the same entity (NAME for
+// person), and ties go to the first in sorted order, so the answer does not
+// depend on map iteration.
+func thresholdLabelIn(raw map[string]any, entity string) (string, bool) {
+	labels := make([]string, 0, len(raw))
+	for label := range raw {
+		labels = append(labels, label)
+	}
+	sort.Strings(labels)
+
+	norm := entities.Normalize(entity)
+	for _, label := range labels {
+		if entities.Normalize(label) == norm {
+			return label, true
+		}
+	}
+	name := entities.Name(entity)
+	for _, label := range labels {
+		if entities.Name(label) == name {
+			return label, true
+		}
+	}
+	return "", false
 }
 
 func toFloat(v any) (float64, bool) {

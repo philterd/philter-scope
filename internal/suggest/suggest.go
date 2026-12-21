@@ -78,10 +78,17 @@ func (s *BasicSuggester) thresholdFor(entity string) float64 {
 	if t, ok := s.EntityThresholds[entity]; ok {
 		return t
 	}
+	// Sorted, so two keys naming one entity (NAME and PERSON) resolve the
+	// same way on every run.
+	keys := make([]string, 0, len(s.EntityThresholds))
+	for key := range s.EntityThresholds {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
 	name := entities.Name(entity)
-	for key, t := range s.EntityThresholds {
+	for _, key := range keys {
 		if entities.Name(key) == name {
-			return t
+			return s.EntityThresholds[key]
 		}
 	}
 	return s.Threshold
@@ -176,14 +183,15 @@ func (s *BasicSuggester) recallGap(result model.AuditResult, policy *policyView,
 		// The filter already ran, so the gap is in how it is tuned rather than
 		// in whether it is on.
 		if current, supported := confidenceThreshold(filter, entity); supported {
+			label := thresholdLabel(result, filter, entity)
 			rec.Action = fmt.Sprintf("Lower the confidence threshold for the %s filter, which is already enabled.", key)
 			rec.Change = &model.PolicyChange{
 				Type:   model.ChangeLowerConfidence,
 				Filter: key,
-				Field:  "thresholds." + entity,
+				Field:  "thresholds." + label,
 				From:   floatPtr(current),
 			}
-			rec.Snippet = thresholdSnippet(key, entity, current)
+			rec.Snippet = thresholdSnippet(key, label, current)
 		} else {
 			// The filter is on and takes no threshold, so there is no policy
 			// edit to show. An enable snippet here would contradict the action
@@ -259,15 +267,16 @@ func (s *BasicSuggester) precisionCollapse(result model.AuditResult, policy *pol
 	}
 
 	if sweep != nil {
+		label := thresholdLabel(result, filter, entity)
 		rec.Action = fmt.Sprintf("Raise the confidence threshold for the %s filter to %s. Recall is unchanged at %.1f%%: this drops only detections that matched no labeled span.",
 			key, formatFloat(sweep.Cutoff), sweep.Recall*100)
 		rec.Change = &model.PolicyChange{
 			Type:   model.ChangeRaiseConfidence,
 			Filter: key,
-			Field:  "thresholds." + entity,
+			Field:  "thresholds." + label,
 			To:     floatPtr(sweep.Cutoff),
 		}
-		rec.Snippet = thresholdSnippet(key, entity, sweep.Cutoff)
+		rec.Snippet = thresholdSnippet(key, label, sweep.Cutoff)
 		rec.Projection = &model.Projection{
 			Predicted: true,
 			Recall:    floatPtr(sweep.Recall),

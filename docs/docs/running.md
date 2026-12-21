@@ -355,9 +355,9 @@ Cells are color-coded:
 
 - **Green**: Correct classifications (expected and detected types match).
 - **Orange**: Misclassifications (Philter detected the entity but assigned the wrong type, e.g., a `person` detected as a `streetAddress`).
+- **Red**: Missed entities or spurious detections.
 
 Entity types are named by their filter's identifier key in a policy, so a gold standard label and the type Philter reports for the same filter, such as `NAME` and `PERSON`, share a row and a column (`person`).
-- **Red**: Missed entities or spurious detections.
 
 #### Using the Confusion Matrix for Policy Tuning
 

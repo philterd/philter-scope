@@ -188,6 +188,7 @@ type Span struct {
 	Context        string  `json:"context" bson:"context"`
 	DocumentId     string  `json:"documentId" bson:"documentId"`
 	Confidence     float64 `json:"confidence" bson:"confidence"`
+	Classification string  `json:"classification,omitempty" bson:"classification,omitempty"` // The model's own label (PhEye's "name"), which a filter's thresholds are keyed by
 	Text           string  `json:"text" bson:"text"`
 	Replacement    string  `json:"replacement" bson:"replacement"`
 	Salt           string  `json:"salt" bson:"salt"`

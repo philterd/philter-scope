@@ -15,6 +15,7 @@
 package suggest
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/philterd/philterscope/internal/audit"
@@ -89,5 +90,89 @@ func TestSweepConfidence_ReportKeyedByLabel(t *testing.T) {
 	sweep := SweepConfidence(result, "NAME", 1.0)
 	if sweep == nil || sweep.Precision != 1.0 {
 		t.Fatalf("expected a cutoff that drops the stray span, got %+v", sweep)
+	}
+}
+
+// strayPeople is two names found as PERSON at high confidence and seven stray
+// PERSON detections at low confidence, so precision (2 of 9) collapses and a cutoff
+// between the two drops only the strays.
+func strayPeople() []model.Result {
+	var overlaps []model.Overlap
+	for i := 0; i < 2; i++ {
+		overlaps = append(overlaps, model.Overlap{
+			Type:   model.OverlapExact,
+			Golden: model.Span{Label: "NAME", Text: "n", CharacterStart: i * 10, CharacterEnd: i*10 + 1},
+			Actual: model.Span{FilterType: "PERSON", Text: "n", CharacterStart: i * 10, CharacterEnd: i*10 + 1, Confidence: 0.9},
+		})
+	}
+	for i := 0; i < 7; i++ {
+		overlaps = append(overlaps, model.Overlap{
+			Type:   model.OverlapNone,
+			Actual: model.Span{FilterType: "PERSON", Text: "x", CharacterStart: 100 + i*10, CharacterEnd: 101 + i*10, Confidence: 0.3},
+		})
+	}
+	return []model.Result{{Overlaps: overlaps}}
+}
+
+// A threshold change is written under the key the policy already uses for it,
+// not under the entity's name, so the snippet edits the existing threshold
+// rather than adding a second key beside it.
+func TestSuggest_ThresholdChangeUsesThePolicysLabel(t *testing.T) {
+	result := audit.GenerateAuditResult(strayPeople())
+	result.Policy = policyWith(t, `{"identifiers": {"person": {"enabled": true, "thresholds": {"PERSON": 0.1}}}}`)
+
+	rec := findByKind(NewBasicSuggester(0.5, nil).Suggest(result), model.KindPrecisionCollapsed, "person")
+	if rec == nil || rec.Change == nil || rec.Change.Type != model.ChangeRaiseConfidence {
+		t.Fatalf("expected a raise_confidence_threshold change for person, got %+v", rec)
+	}
+	if rec.Change.Field != "thresholds.PERSON" {
+		t.Errorf("expected field thresholds.PERSON, got %q", rec.Change.Field)
+	}
+	if !strings.Contains(rec.Snippet, `"PERSON":`) {
+		t.Errorf("expected the snippet to set PERSON, got:\n%s", rec.Snippet)
+	}
+}
+
+// With no threshold set for the entity yet, the key is the filter type Philter
+// reported for its spans.
+func TestSuggest_ThresholdChangeFallsBackToTheFilterType(t *testing.T) {
+	result := audit.GenerateAuditResult(strayPeople())
+	result.Policy = policyWith(t, `{"identifiers": {"person": {"enabled": true, "thresholds": {}}}}`)
+
+	rec := findByKind(NewBasicSuggester(0.5, nil).Suggest(result), model.KindPrecisionCollapsed, "person")
+	if rec == nil || rec.Change == nil || rec.Change.Type != model.ChangeRaiseConfidence {
+		t.Fatalf("expected a raise_confidence_threshold change for person, got %+v", rec)
+	}
+	if rec.Change.Field != "thresholds.PERSON" {
+		t.Errorf("expected field thresholds.PERSON, got %q", rec.Change.Field)
+	}
+}
+
+// Two thresholds naming one entity resolve the same way on every run.
+func TestThresholdFor_TwoKeysForOneEntityIsStable(t *testing.T) {
+	s := NewBasicSuggester(0.5, map[string]float64{"PERSON": 0.6, "NAME": 0.9})
+	for i := 0; i < 50; i++ {
+		if got := s.thresholdFor("person"); got != 0.9 {
+			t.Fatalf("expected NAME's 0.9, the first key in sorted order, got %v", got)
+		}
+	}
+}
+
+// Where Philter reports the model's label, that label is the key, upper-cased
+// so Phileas before 4.6.0 matches it too.
+func TestSuggest_ThresholdChangeUsesTheModelsLabel(t *testing.T) {
+	results := strayPeople()
+	for i := range results[0].Overlaps {
+		results[0].Overlaps[i].Actual.Classification = "name"
+	}
+	result := audit.GenerateAuditResult(results)
+	result.Policy = policyWith(t, `{"identifiers": {"person": {"enabled": true, "thresholds": {}}}}`)
+
+	rec := findByKind(NewBasicSuggester(0.5, nil).Suggest(result), model.KindPrecisionCollapsed, "person")
+	if rec == nil || rec.Change == nil || rec.Change.Type != model.ChangeRaiseConfidence {
+		t.Fatalf("expected a raise_confidence_threshold change for person, got %+v", rec)
+	}
+	if rec.Change.Field != "thresholds.NAME" {
+		t.Errorf("expected field thresholds.NAME, got %q", rec.Change.Field)
 	}
 }

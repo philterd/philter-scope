@@ -46,7 +46,7 @@ An LLM run (`--ai`) adds entries of kind `ai`. Those carry no measurement, since
 |:------|:-----|:------------|
 | `type` | string | `enable_filter`, `lower_confidence_threshold`, `raise_confidence_threshold`, `review_filter`, or `none`. |
 | `filter` | string | The policy identifier key, as a policy spells it (`phoneNumber`, `creditCard`). Empty when the entity maps to no Philter filter. |
-| `field` | string | The field within the filter, where the change targets one (`thresholds.PERSON`). |
+| `field` | string | The field within the filter, where the change targets one (`thresholds.PERSON`). A threshold is keyed by the label the model gives a span, not by the entity name: the key the policy already uses, or else the label Philter reported for the entity's spans in upper case, or else their filter type. |
 | `from` | number | The current value, where there is one. |
 | `to` | number | The proposed value, where one is proposed. |
 
@@ -75,10 +75,10 @@ An entity the audited policy has no filter for:
 
 ```json
 {
-  "id": "recall_below_threshold:PHONE_NUMBER",
+  "id": "recall_below_threshold:phoneNumber",
   "kind": "recall_below_threshold",
-  "entity": "PHONE_NUMBER",
-  "description": "Recall for PHONE_NUMBER is 40.0%, which is below the 75% threshold. 3 of 5 labeled spans were missed.",
+  "entity": "phoneNumber",
+  "description": "Recall for phoneNumber is 40.0%, which is below the 75% threshold. 3 of 5 labeled spans were missed.",
   "action": "Enable the phoneNumber filter. The audited policy has no filter for it.",
   "snippet": "{\n  \"identifiers\": {\n    \"phoneNumber\": {\n      \"enabled\": true\n    }\n  }\n}",
   "metric": "recall",
@@ -92,7 +92,7 @@ An entity the audited policy has no filter for:
   },
   "projection": {
     "predicted": false,
-    "note": "Precision for PHONE_NUMBER is 66.7% today and this change will not raise it. Widening a filter admits spans this audit never saw, so the effect on precision cannot be computed from this report. Re-run the audit after the change to measure it."
+    "note": "Precision for phoneNumber is 66.7% today and this change will not raise it. Widening a filter admits spans this audit never saw, so the effect on precision cannot be computed from this report. Re-run the audit after the change to measure it."
   },
   "resolved": false,
   "dismissed": false,
@@ -104,16 +104,16 @@ A filter matching far past its labels, where a cutoff exists that costs no recal
 
 ```json
 {
-  "id": "precision_collapsed:PERSON",
+  "id": "precision_collapsed:person",
   "kind": "precision_collapsed",
-  "entity": "PERSON",
-  "description": "Precision for PERSON is 25.0%, below the 25% floor: 6 of 8 detections did not match a labeled span. A filter matching this far past the gold standard is usually misconfigured rather than deliberately wide.",
+  "entity": "person",
+  "description": "Precision for person is 22.2%, below the 25% floor: 7 of 9 detections did not match a labeled span. A filter matching this far past the gold standard is usually misconfigured rather than deliberately wide.",
   "action": "Raise the confidence threshold for the person filter to 0.9. Recall is unchanged at 100.0%: this drops only detections that matched no labeled span.",
   "metric": "precision",
-  "value": 0.25,
+  "value": 0.222,
   "threshold": 0.25,
   "current_recall": 1.0,
-  "current_precision": 0.25,
+  "current_precision": 0.222,
   "change": {
     "type": "raise_confidence_threshold",
     "filter": "person",
@@ -124,7 +124,7 @@ A filter matching far past its labels, where a cutoff exists that costs no recal
     "predicted": true,
     "recall": 1.0,
     "precision": 1.0,
-    "note": "Computed from this audit's own detections: recall 100.0% (from 100.0%), precision 100.0% (from 25.0%). Raising a cutoff only drops detections already measured, so these are exact for this dataset."
+    "note": "Computed from this audit's own detections: recall 100.0% (from 100.0%), precision 100.0% (from 22.2%). Raising a cutoff only drops detections already measured, so these are exact for this dataset."
   },
   "resolved": false,
   "dismissed": false,
