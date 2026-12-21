@@ -19,7 +19,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"html/template"
+	"net"
 	"net/http"
+	"strconv"
 
 	"github.com/philterd/philterscope/internal/report"
 	"github.com/philterd/philterscope/pkg/model"
@@ -36,11 +38,12 @@ type Storage interface {
 	SaveRecommendations(ctx context.Context, id string, recs []model.Recommendation) error
 }
 
-// StartServer launches the local Evaluation UI.
-func StartServer(port int, store Storage, privacyMode bool) error {
+// StartServer launches the Evaluation UI on host and port. A non-empty token is
+// required on every endpoint but the probes; see Protect.
+func StartServer(host string, port int, token string, store Storage, privacyMode bool) error {
 	mux := NewServerMux(store, privacyMode)
-	fmt.Printf("Evaluation UI: http://localhost:%d\n", port)
-	return http.ListenAndServe(fmt.Sprintf(":%d", port), mux)
+	fmt.Printf("Evaluation UI: http://%s\n", net.JoinHostPort(host, strconv.Itoa(port)))
+	return listenAndServe(host, port, token, mux)
 }
 
 // NewServerMux creates a new http.ServeMux with the necessary handlers.
@@ -208,15 +211,16 @@ func NewServerMux(store Storage, privacyMode bool) *http.ServeMux {
 	return mux
 }
 
-// StartStandaloneServer launches the local Evaluation UI with a single result.
-func StartStandaloneServer(port int, result model.AuditResult, privacyMode bool) error {
+// StartStandaloneServer launches the Evaluation UI with a single result on host
+// and port, with the same access rules as StartServer.
+func StartStandaloneServer(host string, port int, token string, result model.AuditResult, privacyMode bool) error {
 	mux, err := NewStandaloneServerMux(result, privacyMode)
 	if err != nil {
 		return err
 	}
 
-	fmt.Printf("Evaluation UI available at http://localhost:%d\n\n", port)
-	return http.ListenAndServe(fmt.Sprintf(":%d", port), mux)
+	fmt.Printf("Evaluation UI available at http://%s\n\n", net.JoinHostPort(host, strconv.Itoa(port)))
+	return listenAndServe(host, port, token, mux)
 }
 
 // NewStandaloneServerMux creates an http.ServeMux that serves a single result
