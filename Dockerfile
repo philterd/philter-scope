@@ -21,7 +21,7 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="$LDFLAGS" \
  && CGO_ENABLED=0 go build -trimpath -ldflags="$LDFLAGS" \
         -o /out/philterscope-audit ./cmd/philterscope-audit
 
-FROM alpine:3.24
+FROM alpine:3.25
 
 # ca-certificates is needed to reach Philter, MongoDB or Ollama over TLS. The
 # upgrade picks up package fixes published after the base image was last built,
